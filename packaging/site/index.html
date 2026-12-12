@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormix packages</title>
+<style>
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; color: #1d1d1f; }
+  pre { background: #f3f4f6; padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; font-size: 14px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  @media (prefers-color-scheme: dark) { body { background: #111; color: #e8e8e8; } pre { background: #1e1e22; } a { color: #8ab4ff; } }
+</style>
+</head>
+<body>
+<h1>Stormix packages</h1>
+<p>Package repositories for <a href="https://github.com/Iruora/StormiX">Stormix</a> {{VERSION}}.
+<code>stormix</code> is the desktop app and <code>stormix-cli</code> is the <code>stormix</code> command line.
+Indexes are signed with <a href="stormix.asc">this key</a>.</p>
+
+<h2>Debian, Ubuntu (apt)</h2>
+<pre><code>sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL {{BASE_URL}}/stormix.gpg | sudo tee /etc/apt/keyrings/stormix.gpg &gt; /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/stormix.gpg] {{BASE_URL}}/apt stable main" | sudo tee /etc/apt/sources.list.d/stormix.list
+sudo apt-get update
+sudo apt-get install stormix stormix-cli</code></pre>
+
+<h2>Fedora, RHEL, openSUSE (dnf, yum, zypper)</h2>
+<pre><code>sudo curl -fsSL -o /etc/yum.repos.d/stormix.repo {{BASE_URL}}/rpm/stormix.repo
+sudo dnf install stormix stormix-cli</code></pre>
+<p>On openSUSE: <code>sudo zypper addrepo {{BASE_URL}}/rpm/stormix.repo</code>, then <code>sudo zypper install stormix stormix-cli</code>.</p>
+
+<h2>Alpine (apk), command line only</h2>
+<pre><code>wget -O /etc/apk/keys/stormix.rsa.pub {{BASE_URL}}/apk/stormix.rsa.pub
+echo "{{BASE_URL}}/apk" &gt;&gt; /etc/apk/repositories
+apk add stormix-cli</code></pre>
+
+<h2>Elsewhere</h2>
+<pre><code>brew install iruora/stormix/stormix          # macOS, Linux: the CLI
+brew install --cask iruora/stormix/stormix   # macOS: the desktop app
+scoop bucket add stormix https://github.com/Iruora/scoop-stormix
+scoop install stormix stormix-app            # Windows: CLI, desktop app
+winget install Iruora.Stormix                # Windows: desktop app
+winget install Iruora.Stormix.CLI            # Windows: the CLI
+yay -S stormix-bin stormix-cli-bin           # Arch (AUR)</code></pre>
+</body>
+</html>

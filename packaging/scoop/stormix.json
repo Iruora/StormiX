@@ -1,0 +1,21 @@
+{
+    "version": "{{VERSION}}",
+    "description": "Stress test APIs and run collection flows from the command line.",
+    "homepage": "https://github.com/{{REPO}}",
+    "license": "MIT|Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/{{REPO}}/releases/download/v{{VERSION}}/stormix-cli_{{VERSION}}_x86_64-pc-windows-msvc.zip",
+            "hash": "{{SHA_CLI_ZIP}}"
+        }
+    },
+    "bin": "stormix.exe",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/{{REPO}}/releases/download/v$version/stormix-cli_$version_x86_64-pc-windows-msvc.zip"
+            }
+        }
+    }
+}

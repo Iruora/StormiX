@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: Iruora.Stormix.CLI
+PackageVersion: {{VERSION}}
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: stormix.exe
+    PortableCommandAlias: stormix
+ReleaseDate: {{RELEASE_DATE}}
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/{{REPO}}/releases/download/v{{VERSION}}/stormix-cli_{{VERSION}}_x86_64-pc-windows-msvc.zip
+    InstallerSha256: {{SHA_CLI_ZIP}}
+ManifestType: installer
+ManifestVersion: 1.10.0

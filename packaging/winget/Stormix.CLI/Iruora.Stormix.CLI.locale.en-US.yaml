@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: Iruora.Stormix.CLI
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: Iruora
+PublisherUrl: https://github.com/Iruora
+PublisherSupportUrl: https://github.com/{{REPO}}/issues
+PackageName: Stormix CLI
+PackageUrl: https://github.com/{{REPO}}
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/{{REPO}}/blob/main/LICENSE-MIT
+ShortDescription: Stress test APIs and run collection flows from the command line.
+Description: The stormix command line runs Stormix load tests and regression flows in CI and from a terminal.
+Tags:
+  - api
+  - load-testing
+  - performance
+  - cli
+ReleaseNotesUrl: https://github.com/{{REPO}}/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
