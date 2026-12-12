@@ -1,0 +1,342 @@
+name: Packages
+
+# Publishes a stable release to package managers, from the downloads already
+# attached to its GitHub release:
+#
+#   Homebrew  formula + cask in <owner>/homebrew-stormix   (PACKAGING_TOKEN)
+#   Scoop     manifests in <owner>/scoop-stormix          (PACKAGING_TOKEN)
+#   apt, rpm, apk repositories in <owner>/stormix-packages, served on GitHub Pages
+#             (PACKAGING_TOKEN + PACKAGES_GPG_PRIVATE_KEY; apk also APK_PRIVATE_KEY)
+#   winget    pull requests to microsoft/winget-pkgs      (WINGET_TOKEN)
+#   AUR       stormix-bin and stormix-cli-bin             (AUR_SSH_PRIVATE_KEY)
+#
+# Each channel is skipped, with a notice, while its secrets are missing.
+# packaging/README.md lists what to create once. The Release workflow calls this
+# after it publishes; publishing a draft by hand runs it too, and it can be run
+# by hand for any published tag (for example to fill the channels in the first time).
+# Pre-releases (tags with a "-", like v1.13.0-rc.1) are never published here.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, e.g. v1.12.0
+        required: true
+      channels:
+        description: Channels to publish (space separated)
+        default: homebrew scoop linux winget aur
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  CHANNELS: ${{ inputs.channels || 'homebrew scoop linux winget aur' }}
+  OWNER: ${{ github.repository_owner }}
+  GIT_NAME: stormix-release-bot
+  GIT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  prepare:
+    name: Read the release
+    if: ${{ !contains(inputs.tag || github.event.release.tag_name, '-') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      date: ${{ steps.release.outputs.date }}
+      sums: ${{ steps.release.outputs.sums }}
+    steps:
+      - name: Check the release and checksum its downloads
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          if [ "$(jq -r '.draft or .prerelease' <<< "$json")" = true ]; then
+            echo "::error::$TAG is a draft or a pre-release; publish it first"
+            exit 1
+          fi
+          version=${TAG#v}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "date=$(jq -r '.published_at[0:10]' <<< "$json")" >> "$GITHUB_OUTPUT"
+          mkdir dl
+          for name in \
+            "stormix-cli_${version}_aarch64-apple-darwin.tar.gz" \
+            "stormix-cli_${version}_x86_64-apple-darwin.tar.gz" \
+            "stormix-cli_${version}_x86_64-unknown-linux-gnu.tar.gz" \
+            "stormix-cli_${version}_x86_64-pc-windows-msvc.zip" \
+            "Stormix_${version}_aarch64.dmg" \
+            "Stormix_${version}_x64.dmg" \
+            "Stormix_${version}_x64-setup.exe" \
+            "Stormix_${version}_x64_portable.zip" \
+            "Stormix_${version}_amd64.deb"; do
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$name" -D dl
+          done
+          # {"file name": "sha256", ...} for the other jobs.
+          echo "sums=$(cd dl && sha256sum -- * | jq -R -s -c 'split("\n") | map(select(length > 0) | split("  ")) | map({(.[1]): .[0]}) | add')" >> "$GITHUB_OUTPUT"
+
+  homebrew:
+    name: Homebrew tap
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the secrets
+        id: check
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          if [[ " $CHANNELS " != *" homebrew "* ]]; then echo "Not selected"; exit 0; fi
+          if [ -z "$TOKEN" ]; then echo "::notice::Homebrew skipped: no PACKAGING_TOKEN secret (see packaging/README.md)"; exit 0; fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok
+      - name: Update the formula and the cask
+        if: steps.check.outputs.ok
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SUMS: ${{ needs.prepare.outputs.sums }}
+        run: |
+          sum() { jq -r --arg n "$1" '.[$n]' <<< "$SUMS"; }
+          git clone "https://x-access-token:$TOKEN@github.com/$OWNER/homebrew-stormix.git" tap
+          packaging/scripts/render.sh packaging/homebrew/stormix.rb tap/Formula/stormix.rb \
+            "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" \
+            "SHA_MAC_ARM=$(sum "stormix-cli_${VERSION}_aarch64-apple-darwin.tar.gz")" \
+            "SHA_MAC_INTEL=$(sum "stormix-cli_${VERSION}_x86_64-apple-darwin.tar.gz")" \
+            "SHA_LINUX=$(sum "stormix-cli_${VERSION}_x86_64-unknown-linux-gnu.tar.gz")"
+          packaging/scripts/render.sh packaging/homebrew/stormix-cask.rb tap/Casks/stormix.rb \
+            "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" \
+            "SHA_DMG_ARM=$(sum "Stormix_${VERSION}_aarch64.dmg")" \
+            "SHA_DMG_INTEL=$(sum "Stormix_${VERSION}_x64.dmg")"
+          packaging/scripts/commit-push.sh tap "stormix $VERSION"
+
+  scoop:
+    name: Scoop bucket
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the secrets
+        id: check
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+        run: |
+          if [[ " $CHANNELS " != *" scoop "* ]]; then echo "Not selected"; exit 0; fi
+          if [ -z "$TOKEN" ]; then echo "::notice::Scoop skipped: no PACKAGING_TOKEN secret (see packaging/README.md)"; exit 0; fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok
+      - name: Update the manifests
+        if: steps.check.outputs.ok
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SUMS: ${{ needs.prepare.outputs.sums }}
+        run: |
+          sum() { jq -r --arg n "$1" '.[$n]' <<< "$SUMS"; }
+          git clone "https://x-access-token:$TOKEN@github.com/$OWNER/scoop-stormix.git" bucket
+          packaging/scripts/render.sh packaging/scoop/stormix.json bucket/bucket/stormix.json \
+            "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" \
+            "SHA_CLI_ZIP=$(sum "stormix-cli_${VERSION}_x86_64-pc-windows-msvc.zip")"
+          packaging/scripts/render.sh packaging/scoop/stormix-app.json bucket/bucket/stormix-app.json \
+            "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" \
+            "SHA_PORTABLE_ZIP=$(sum "Stormix_${VERSION}_x64_portable.zip")"
+          packaging/scripts/commit-push.sh bucket "stormix $VERSION"
+
+  linux:
+    name: apt, rpm and apk repositories
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the secrets
+        id: check
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+          GPG_KEY: ${{ secrets.PACKAGES_GPG_PRIVATE_KEY }}
+          APK_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+        run: |
+          if [[ " $CHANNELS " != *" linux "* ]]; then echo "Not selected"; exit 0; fi
+          if [ -z "$TOKEN" ] || [ -z "$GPG_KEY" ]; then
+            echo "::notice::Linux repositories skipped: PACKAGING_TOKEN and PACKAGES_GPG_PRIVATE_KEY secrets are both needed (see packaging/README.md)"
+            exit 0
+          fi
+          [ -n "$APK_KEY" ] || echo "::notice::No APK_PRIVATE_KEY secret: the Alpine repository is left as it is"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok
+      - uses: actions/setup-go@v5
+        if: steps.check.outputs.ok
+        with:
+          go-version: stable
+          cache: false
+      - name: Install the tools
+        if: steps.check.outputs.ok
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils createrepo-c
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+      - name: Download the Linux packages
+        if: steps.check.outputs.ok
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets \
+            -p "Stormix_${VERSION}_amd64.deb" -p "Stormix-${VERSION}-1.x86_64.rpm" \
+            -p "stormix-cli_${VERSION}_x86_64-unknown-linux-gnu.tar.gz" \
+            -p "stormix-cli_${VERSION}_x86_64-unknown-linux-musl.tar.gz"
+          ls -l assets
+      - name: Add the release to the repositories
+        if: steps.check.outputs.ok
+        env:
+          TOKEN: ${{ secrets.PACKAGING_TOKEN }}
+          GPG_KEY: ${{ secrets.PACKAGES_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.PACKAGES_GPG_PASSPHRASE }}
+          APK_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          git clone "https://x-access-token:$TOKEN@github.com/$OWNER/stormix-packages.git" site
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import <<< "$GPG_KEY"
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            echo allow-preset-passphrase >> "$GNUPGHOME/gpg-agent.conf"
+            gpgconf --kill gpg-agent
+            for grip in $(gpg --with-colons --with-keygrip --list-secret-keys | awk -F: '/^grp/{print $10}'); do
+              /usr/lib/gnupg/gpg-preset-passphrase --preset --passphrase "$GPG_PASSPHRASE" "$grip"
+            done
+          fi
+          export GPG_KEY_ID=$(gpg --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')
+          if [ -n "$APK_KEY" ]; then
+            mkdir -p "$RUNNER_TEMP/apk"
+            printf '%s\n' "$APK_KEY" > "$RUNNER_TEMP/apk/stormix.rsa"
+            export APK_KEY_FILE="$RUNNER_TEMP/apk/stormix.rsa"
+          fi
+          export PATH="$PATH:$(go env GOPATH)/bin" ASSETS=assets SITE=site
+          export BASE_URL="https://$(tr '[:upper:]' '[:lower:]' <<< "$OWNER").github.io/stormix-packages"
+          packaging/scripts/build-linux-repos.sh
+      - name: Sign the Alpine index
+        if: steps.check.outputs.ok
+        env:
+          APK_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APK_KEY" ] || [ ! -d site/apk/x86_64 ]; then echo "No apk repository to index"; exit 0; fi
+          docker run --rm -v "$PWD/site:/site" -v "$RUNNER_TEMP/apk:/key:ro" -v "$PWD/packaging/scripts:/scripts:ro" \
+            alpine:3.21 sh /scripts/index-apk.sh /site /key/stormix.rsa
+          sudo chown -R "$(id -u):$(id -g)" site
+      - name: Publish
+        if: steps.check.outputs.ok
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          # One commit with no history: old packages would otherwise stay in
+          # git forever and push the repository past GitHub Pages' size limit.
+          cd site
+          git checkout --orphan publish
+          git add -A
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" commit -q -m "Stormix $VERSION"
+          git push --force origin publish:main
+
+  winget:
+    name: winget
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Check the secrets
+        id: check
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [[ " $CHANNELS " != *" winget "* ]]; then echo "Not selected"; exit 0; fi
+          if [ -z "$TOKEN" ]; then echo "::notice::winget skipped: no WINGET_TOKEN secret (see packaging/README.md)"; exit 0; fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok
+      - name: Write the manifests
+        if: steps.check.outputs.ok
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          DATE: ${{ needs.prepare.outputs.date }}
+          SUMS: ${{ needs.prepare.outputs.sums }}
+        run: |
+          sum() { jq -r --arg n "$1" '.[$n] | ascii_upcase' <<< "$SUMS"; }
+          for f in packaging/winget/*/*.yaml; do
+            packaging/scripts/render.sh "$f" "manifests/${f#packaging/winget/}" \
+              "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" "RELEASE_DATE=$DATE" \
+              "SHA_SETUP_EXE=$(sum "Stormix_${VERSION}_x64-setup.exe")" \
+              "SHA_CLI_ZIP=$(sum "stormix-cli_${VERSION}_x86_64-pc-windows-msvc.zip")"
+          done
+      - name: Submit them to winget-pkgs
+        if: steps.check.outputs.ok
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          foreach ($pkg in @(@{ Dir = "Stormix"; Id = "Iruora.Stormix" }, @{ Dir = "Stormix.CLI"; Id = "Iruora.Stormix.CLI" })) {
+            # Opens a pull request from a fork of microsoft/winget-pkgs owned by the token's account.
+            .\wingetcreate.exe submit --token $env:WINGET_TOKEN --prtitle "$($pkg.Id) version $env:VERSION" "manifests/$($pkg.Dir)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+  aur:
+    name: AUR
+    needs: prepare
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Check the secrets
+        id: check
+        shell: bash
+        env:
+          KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [[ " $CHANNELS " != *" aur "* ]]; then echo "Not selected"; exit 0; fi
+          if [ -z "$KEY" ]; then echo "::notice::AUR skipped: no AUR_SSH_PRIVATE_KEY secret (see packaging/README.md)"; exit 0; fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Install git, ssh and jq
+        if: steps.check.outputs.ok
+        run: pacman -Syu --noconfirm --needed git openssh jq
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok
+      - name: Push the PKGBUILDs
+        if: steps.check.outputs.ok
+        shell: bash
+        env:
+          KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SUMS: ${{ needs.prepare.outputs.sums }}
+        run: |
+          set -euo pipefail
+          sum() { jq -r --arg n "$1" '.[$n]' <<< "$SUMS"; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2> /dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+          # makepkg refuses to run as root.
+          useradd -m builder 2> /dev/null || true
+          for pkg in stormix-bin stormix-cli-bin; do
+            # Cloning a package that does not exist yet gives an empty repository; the push creates it.
+            git clone "ssh://aur@aur.archlinux.org/$pkg.git" "aur-$pkg"
+            packaging/scripts/render.sh "packaging/aur/$pkg/PKGBUILD" "aur-$pkg/PKGBUILD" \
+              "REPO=$GITHUB_REPOSITORY" "VERSION=$VERSION" "MAINTAINER=$OWNER" \
+              "SHA_DEB=$(sum "Stormix_${VERSION}_amd64.deb")" \
+              "SHA_CLI_GNU=$(sum "stormix-cli_${VERSION}_x86_64-unknown-linux-gnu.tar.gz")"
+            chown -R builder "aur-$pkg"
+            (cd "aur-$pkg" && su builder -c "makepkg --printsrcinfo" > .SRCINFO)
+            git config --global --add safe.directory "$PWD/aur-$pkg"
+            packaging/scripts/commit-push.sh "aur-$pkg" "Update to $VERSION" master
+          done

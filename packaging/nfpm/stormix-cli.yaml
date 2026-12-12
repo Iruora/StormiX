@@ -1,0 +1,31 @@
+# nfpm config for the stormix CLI as .deb, .rpm and .apk. The Packages
+# workflow fills in VERSION, and BINARY with the extracted stormix binary (the static
+# musl build when the release has one, so it runs on Debian, Fedora and Alpine alike).
+name: stormix-cli
+arch: amd64
+platform: linux
+version: {{VERSION}}
+version_schema: semver
+release: 1
+section: devel
+priority: optional
+maintainer: Stormix <https://github.com/Iruora/StormiX>
+description: |
+  Stress test APIs and run collection flows from the command line.
+  The stormix command runs Stormix load tests and regression flows in CI and from a terminal.
+vendor: Stormix
+homepage: https://github.com/Iruora/StormiX
+license: MIT OR Apache-2.0
+contents:
+  - src: {{BINARY}}
+    dst: /usr/bin/stormix
+    file_info:
+      mode: 0755
+  - src: {{LICENSE_DIR}}/LICENSE-MIT
+    dst: /usr/share/doc/stormix-cli/LICENSE-MIT
+  - src: {{LICENSE_DIR}}/LICENSE-APACHE
+    dst: /usr/share/doc/stormix-cli/LICENSE-APACHE
+apk:
+  signature:
+    key_file: {{APK_KEY_FILE}}
+    key_name: stormix

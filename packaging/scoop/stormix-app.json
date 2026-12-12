@@ -1,0 +1,28 @@
+{
+    "version": "{{VERSION}}",
+    "description": "Stress test APIs and run collection flows (desktop app).",
+    "homepage": "https://github.com/{{REPO}}",
+    "license": "MIT|Apache-2.0",
+    "notes": "Stormix needs the Microsoft Edge WebView2 runtime, which Windows 10 and 11 already have.",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/{{REPO}}/releases/download/v{{VERSION}}/Stormix_{{VERSION}}_x64_portable.zip",
+            "hash": "{{SHA_PORTABLE_ZIP}}"
+        }
+    },
+    "extract_dir": "Stormix",
+    "shortcuts": [
+        [
+            "Stormix.exe",
+            "Stormix"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/{{REPO}}/releases/download/v$version/Stormix_$version_x64_portable.zip"
+            }
+        }
+    }
+}

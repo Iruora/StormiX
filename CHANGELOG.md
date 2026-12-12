@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Install with a package manager
+
+- **Homebrew, apt, dnf, apk, Scoop, winget and the AUR**: each stable release is published to them once the repositories and secrets in [packaging/README.md](https://github.com/Iruora/StormiX/blob/main/packaging/README.md) are set up. `stormix` is the desktop app and `stormix-cli` the command line.
+- **A static Linux CLI** (`stormix-cli_<version>_x86_64-unknown-linux-musl.tar.gz`) joins the downloads. It needs no glibc, so it runs on Alpine and older distributions too.
+
 ### Check a value against a list
 
 - **`in:` on a `json` assertion** passes when the value is one of a list, like `in: [ACTIVE, EXPIRED]`, and **`not_in:`** when it is none of them. Variables work in each item, and `"7"` matches the number 7 as with `equals`. See [`assert`](docs/TEST_FILE.md#assert).

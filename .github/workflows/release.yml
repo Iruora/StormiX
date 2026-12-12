@@ -6,6 +6,9 @@ name: Release
 # Running it by hand from the Actions tab with a tag that does not exist yet
 # creates that tag on the commit it runs from (usually main) first.
 #
+# A published stable release then goes to Homebrew, Scoop, winget, the AUR and
+# the apt/rpm/apk repositories (packages.yml; packaging/README.md for setup).
+#
 # Update bundles are signed with TAURI_SIGNING_PRIVATE_KEY (a repo secret) so
 # the in-app updater can trust them; the public key is in tauri.conf.json.
 #
@@ -248,9 +251,45 @@ jobs:
             --input $zip --silent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  cli-musl:
+    name: Build (Linux static CLI)
+    needs: create-release
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64-unknown-linux-musl
+      - name: Build and attach the static CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release-id }}
+          # aws-lc-sys (rustls) compiles C: point it at musl's compiler.
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          # A static binary with no glibc needs: runs on any Linux, Alpine included,
+          # and goes into the apt, rpm and apk packages (see packages.yml).
+          cargo build --release -p stormix-cli --target x86_64-unknown-linux-musl
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          archive="stormix-cli_${version}_x86_64-unknown-linux-musl.tar.gz"
+          tar -czf "$archive" -C target/x86_64-unknown-linux-musl/release stormix -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE
+          # A rerun replaces the archive from the previous attempt.
+          old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --jq ".[] | select(.name == \"$archive\") | .id")
+          if [ -n "$old" ]; then gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"; fi
+          gh api --method POST -H "Content-Type: application/gzip" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$archive" \
+            --input "$archive" --silent
+
   publish:
     name: Publish the release
-    needs: [create-release, build]
+    needs: [create-release, build, cli-musl]
     if: inputs.publish
     runs-on: ubuntu-22.04
     steps:
@@ -265,7 +304,7 @@ jobs:
           # A pre-release has no .rpm or .deb (see the build job).
           case "$TAG" in *-*) linux= ;; *) linux=".deb .rpm" ;; esac
           for suffix in _aarch64.dmg _x64.dmg _aarch64.app.zip _x64.app.zip -setup.exe .msi _portable.zip _installer.zip .AppImage $linux \
-            _aarch64-apple-darwin.tar.gz _x86_64-apple-darwin.tar.gz _x86_64-unknown-linux-gnu.tar.gz _x86_64-pc-windows-msvc.zip \
+            _aarch64-apple-darwin.tar.gz _x86_64-apple-darwin.tar.gz _x86_64-unknown-linux-gnu.tar.gz _x86_64-unknown-linux-musl.tar.gz _x86_64-pc-windows-msvc.zip \
             latest.json; do
             if ! grep -q -- "$suffix\$" <<< "$names"; then
               echo "::error::No asset ending in $suffix"
@@ -296,3 +335,13 @@ jobs:
             while read -r old; do gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$old"; done
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/untagged-" --jq '.[].ref' |
             while read -r ref; do gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/$ref"; done
+
+  packages:
+    name: Package managers
+    needs: publish
+    # Stable releases only: a pre-release stays off Homebrew, apt, winget and the rest.
+    if: inputs.publish && !contains(inputs.tag, '-')
+    uses: ./.github/workflows/packages.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit

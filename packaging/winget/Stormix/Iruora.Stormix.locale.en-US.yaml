@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: Iruora.Stormix
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: Iruora
+PublisherUrl: https://github.com/Iruora
+PublisherSupportUrl: https://github.com/{{REPO}}/issues
+PackageName: Stormix
+PackageUrl: https://github.com/{{REPO}}
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/{{REPO}}/blob/main/LICENSE-MIT
+ShortDescription: Stress test APIs and run collection flows.
+Description: Load test HTTP APIs and run non-regression flows imported from Postman and Bruno collections, from a desktop app or the stormix CLI.
+Moniker: stormix
+Tags:
+  - api
+  - load-testing
+  - performance
+  - postman
+  - bruno
+ReleaseNotesUrl: https://github.com/{{REPO}}/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

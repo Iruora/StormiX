@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: Iruora.Stormix
+PackageVersion: {{VERSION}}
+InstallerType: nullsoft
+Scope: user
+UpgradeBehavior: install
+ReleaseDate: {{RELEASE_DATE}}
+Dependencies:
+  PackageDependencies:
+    - PackageIdentifier: Microsoft.EdgeWebView2Runtime
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/{{REPO}}/releases/download/v{{VERSION}}/Stormix_{{VERSION}}_x64-setup.exe
+    InstallerSha256: {{SHA_SETUP_EXE}}
+ManifestType: installer
+ManifestVersion: 1.10.0
